@@ -58,7 +58,7 @@ Licensed under the AGPL3.
 "))
 (in-package "COM.INFORMATIMAGO.SMALL-CL-PGMS.BOTIHN")
 
-(defparameter *version* "1.2.2")
+(defparameter *version* "1.2.3")
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;; Configuration:
@@ -250,15 +250,14 @@ the IRC server yet, in chronological order."
   (let ((url (aget story :url)))
     (when url
       (if (zerop (length url))
-          (hn-url id)
+          (hn-url (story-id story))
           url))))
 
 (defun format-story (story)
   "Returns a single line message containing the story title and the story URL,
 extracted from the give STORY a-list."
   (let ((title  (story-title story))
-        (url    (story-url   story))
-        (id     (story-id    story)))
+        (url    (story-url   story)))
     (when (and title url)
       (format nil "~A <~A>" title url))))
 
