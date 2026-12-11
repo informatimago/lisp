@@ -58,7 +58,7 @@ Licensed under the AGPL3.
 "))
 (in-package "COM.INFORMATIMAGO.SMALL-CL-PGMS.BOTIHN")
 
-(defparameter *version* "1.2.1")
+(defparameter *version* "1.2.2")
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;; Configuration:
@@ -437,6 +437,33 @@ See the NICKSERV system for the exchange this is a step of."
   t)
 
 
+(defun read-message-or-eof (connection)
+  "Reads one IRC message from CONNECTION and dispatches it to the hooks,
+like IRC:READ-MESSAGE, but signals END-OF-FILE once the server has
+closed the connection.
+
+cl-irc 0.9.2 IRC:READ-MESSAGE returns T at end of file: it only checks
+OPEN-STREAM-P, and our end of the socket stays open after the server
+hung up, so a loop on it spins at 100% CPU forever (seen when Libera
+restarted its servers for a services upgrade)."
+  (let ((stream (irc:network-stream connection)))
+    (unless (and (streamp stream) (open-stream-p stream))
+      (error 'end-of-file :stream stream))
+    ;; The socket is blocking: READ-PROTOCOL-LINE returns NIL only at
+    ;; end of file (an empty line is read as "").
+    (let ((line (irc::read-protocol-line connection)))
+      (unless line
+        (error 'end-of-file :stream stream))
+      (let ((message (handler-case (irc::create-irc-message line)
+                       (irc:no-such-reply ()
+                         (when irc::*unknown-reply-hook*
+                           (funcall irc::*unknown-reply-hook* connection line))
+                         nil))))
+        (when (typep message 'irc:irc-message)
+          (setf (irc:connection message) connection)
+          (irc:irc-message-event connection message))
+        t))))
+
 (defvar *ignored-messages* 0
   "Consecutive messages READ-MESSAGE-IGNORING-JUNK could not parse.")
 
@@ -448,7 +475,7 @@ know -- Libera's 900 RPL_LOGGEDIN, sent right after IDENTIFY, is one, as
 parse-message.lisp passes 'no-such-reply as a format argument instead of
 signalling it -- and letting that reach the retry loop makes the bot
 reconnect every few seconds."
-  (handler-case (progn (read-message *connection*)
+  (handler-case (progn (read-message-or-eof *connection*)
                        (setf *ignored-messages* 0))
     ((or stream-error end-of-file) (err) (error err))
     (error (err)
@@ -521,7 +548,8 @@ and join to the *CHANNEL* where HackerNews are published."
                                  (incf next-time *period*))
                                (read-message-ignoring-junk))))
                 (when *connection*
-                  (quit *connection*)
+                  ;; The server may already have closed the connection.
+                  (ignore-errors (quit *connection*))
                   (setf *connection* nil))))))))))
 
 
