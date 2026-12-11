@@ -45,7 +45,7 @@
            "*VERSION*" "*CONFIGURATION*"))
 (in-package "COM.INFORMATIMAGO.SMALL-CL-PGMS.BOTERGO")
 
-(defparameter *version* "1.0.0")
+(defparameter *version* "1.0.1")
 
 (defparameter *sources-url*
   "https://gitlab.com/com-informatimago/com-informatimago/-/tree/master/small-cl-pgms/botergo"
@@ -875,6 +875,33 @@ See the NICKSERV system for the exchange this is a step of."
         (otherwise
          (reply target (format nil "~A: ~A" nick (nickserv:self-registry-usage))))))))
 
+(defun read-message-or-eof (connection)
+  "Reads one IRC message from CONNECTION and dispatches it to the hooks,
+like IRC:READ-MESSAGE, but signals END-OF-FILE once the server has
+closed the connection.
+
+cl-irc 0.9.2 IRC:READ-MESSAGE returns T at end of file: it only checks
+OPEN-STREAM-P, and our end of the socket stays open after the server
+hung up, so a loop on it spins at 100% CPU forever (seen when Libera
+restarted its servers for a services upgrade)."
+  (let ((stream (irc:network-stream connection)))
+    (unless (and (streamp stream) (open-stream-p stream))
+      (error 'end-of-file :stream stream))
+    ;; The socket is blocking: READ-PROTOCOL-LINE returns NIL only at
+    ;; end of file (an empty line is read as "").
+    (let ((line (irc::read-protocol-line connection)))
+      (unless line
+        (error 'end-of-file :stream stream))
+      (let ((message (handler-case (irc::create-irc-message line)
+                       (irc:no-such-reply ()
+                         (when irc::*unknown-reply-hook*
+                           (funcall irc::*unknown-reply-hook* connection line))
+                         nil))))
+        (when (typep message 'irc:irc-message)
+          (setf (irc:connection message) connection)
+          (irc:irc-message-event connection message))
+        t))))
+
 (defun run-bot ()
   "Connects, joins the channel, and serves questions until killed."
   (unless *worker*
@@ -910,7 +937,7 @@ See the NICKSERV system for the exchange this is a step of."
                ;; Nothing else to do here: the answers go out through the
                ;; sender thread, which does not wait for the server.
                (loop :with ignored = 0
-                     :do (handler-case (progn (irc:read-message *connection*)
+                     :do (handler-case (progn (read-message-or-eof *connection*)
                                               (setf ignored 0))
                            ;; A lost connection: let the outer handler
                            ;; reconnect.
