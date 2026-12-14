@@ -489,9 +489,9 @@ RETURN:         A padded string.
 
 (defun string-justify-left (string
                             &key
-                            (width (or width 72))
-                            (left-margin (or left-margin 0))
-                            (separators (or separators #(#\Space #\Newline)))
+                            (width 72)
+                            (left-margin 0)
+                            (separators #(#\Space #\Newline))
                             (line-prefix "") (line-suffix ""))
   "
 RETURN:         A left-justified string built from string.
@@ -506,6 +506,10 @@ SEPARATORS:     A sequence containing the characters on which to split the words
 LINE-PREFIX:    A string or a function prepended to each line.
 LINE-SUFFIX:    A string or a function appended to each line.
 "
+  ;; NIL keyword arguments mean the default values.
+  (setf width       (or width 72)
+        left-margin (or left-margin 0)
+        separators  (or separators #(#\Space #\Newline)))
   (check-type string string)
   (check-type width integer)
   (check-type left-margin integer)
